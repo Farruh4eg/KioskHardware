@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\KioskHardware.Abstractions\KioskHardware.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\KioskHardware.Transport.SystemIO\KioskHardware.Transport.SystemIO.csproj" />
+    <ProjectReference Include="..\..\src\KioskHardware.Puloon\KioskHardware.Puloon.csproj" />
+    <ProjectReference Include="..\..\src\KioskHardware.CashCode\KioskHardware.CashCode.csproj" />
+    <ProjectReference Include="..\..\src\KioskHardware.CcTalk\KioskHardware.CcTalk.csproj" />
+    <ProjectReference Include="..\..\src\KioskHardware.Modem\KioskHardware.Modem.csproj" />
+    <ProjectReference Include="..\..\src\KioskHardware.EscPos\KioskHardware.EscPos.csproj" />
+  </ItemGroup>
+
+</Project>

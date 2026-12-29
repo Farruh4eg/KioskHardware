@@ -1,0 +1,12 @@
+<Project>
+
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Authors>KioskHardware Contributors</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>kiosk;hardware;serial;puloon;lcdm-2000;cashcode;ccnet;bill-validator;dispenser</PackageTags>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+</Project>
