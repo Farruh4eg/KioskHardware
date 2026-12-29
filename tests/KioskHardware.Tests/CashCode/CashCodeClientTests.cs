@@ -306,5 +306,181 @@ namespace KioskHardware.Tests.CashCode
             Assert.Single(transport.WrittenFrames, f => f[3] == (byte)CcNetCommand.Return);
             Assert.DoesNotContain(transport.WrittenFrames, f => f[3] == (byte)CcNetCommand.Stack);
         }
+
+        [Fact]
+        public async Task CancelledCommandLeavingStaleRxFrame_DoesNotShiftPollResponsesOrDoubleCreditBillStacked()
+        {
+            var transport = new BufferFlushingCashCodeTransport();
+            var accepted = new List<int>();
+
+            await using var client = new CashCodeClient(transport, FastOptions());
+            client.BillReceived += (_, e) =>
+            {
+                if (e.Status == BillReceivedStatus.Accepted)
+                {
+                    accepted.Add(e.Denomination);
+                }
+            };
+
+            await client.ConnectAsync("COM_CCNET");
+
+            // Latch a single 20-unit bill (code 0x03) as stacked in the validator.
+            transport.LatchStackedBill(0x03);
+
+            // Cancel DisableBillTypesAsync during ReadAsync right after WriteAsync has enqueued its ACK.
+            using var cancelCts = new System.Threading.CancellationTokenSource();
+            transport.CancelOnNextRead = cancelCts;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.DisableBillTypesAsync(cancelCts.Token));
+
+            // Subsequent polls must flush the stale ACK and credit the latched BillStacked note EXACTLY ONCE.
+            for (var i = 0; i < 4; i++)
+            {
+                await client.PollOnceAndProcessAsync();
+            }
+
+            Assert.Single(accepted);
+            Assert.Equal(20, accepted[0]);
+        }
+
+        private sealed class BufferFlushingCashCodeTransport : KioskHardware.Abstractions.ISerialTransport
+        {
+            private readonly object _sync = new object();
+            private readonly Queue<byte[]> _rxQueue = new Queue<byte[]>();
+            private readonly List<byte> _activeChunk = new List<byte>();
+            private byte? _pendingStackedCode;
+            private CcNetState? _lastEmittedPollState;
+
+            public string? PortName { get; private set; }
+            public bool IsOpen { get; private set; }
+            public System.Threading.CancellationTokenSource? CancelOnNextRead { get; set; }
+
+            public void LatchStackedBill(byte billCode)
+            {
+                lock (_sync)
+                {
+                    _pendingStackedCode = billCode;
+                    _lastEmittedPollState = null;
+                }
+            }
+
+            public Task OpenAsync(KioskHardware.Abstractions.SerialPortSettings settings, System.Threading.CancellationToken cancellationToken = default)
+            {
+                lock (_sync)
+                {
+                    PortName = settings.PortName;
+                    IsOpen = true;
+                    _rxQueue.Clear();
+                    _activeChunk.Clear();
+                }
+                return Task.CompletedTask;
+            }
+
+            public Task CloseAsync(System.Threading.CancellationToken cancellationToken = default)
+            {
+                lock (_sync)
+                {
+                    IsOpen = false;
+                    _rxQueue.Clear();
+                    _activeChunk.Clear();
+                }
+                return Task.CompletedTask;
+            }
+
+            public Task WriteAsync(ReadOnlyMemory<byte> buffer, System.Threading.CancellationToken cancellationToken = default)
+            {
+                var frame = buffer.ToArray();
+                lock (_sync)
+                {
+                    if (!IsOpen)
+                        throw new System.IO.IOException("Port is closed.");
+                    if (frame.Length < 4)
+                        return Task.CompletedTask;
+
+                    var cmd = (CcNetCommand)frame[3];
+                    switch (cmd)
+                    {
+                        case CcNetCommand.Ack:
+                            if (_lastEmittedPollState == CcNetState.BillStacked && _pendingStackedCode.HasValue)
+                            {
+                                _pendingStackedCode = null;
+                                _lastEmittedPollState = null;
+                            }
+                            break;
+                        case CcNetCommand.EnableBillTypes:
+                            _rxQueue.Enqueue(CcNetFrame.BuildAck());
+                            break;
+                        case CcNetCommand.Poll:
+                            if (_pendingStackedCode.HasValue)
+                            {
+                                _lastEmittedPollState = CcNetState.BillStacked;
+                                _rxQueue.Enqueue(BuildValidatorFrame((byte)CcNetState.BillStacked, _pendingStackedCode.Value));
+                            }
+                            else
+                            {
+                                _lastEmittedPollState = CcNetState.Idling;
+                                _rxQueue.Enqueue(BuildValidatorFrame((byte)CcNetState.Idling));
+                            }
+                            break;
+                    }
+                }
+                return Task.CompletedTask;
+            }
+
+            public Task<int> ReadAsync(Memory<byte> buffer, TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default)
+            {
+                var cts = CancelOnNextRead;
+                if (cts != null)
+                {
+                    CancelOnNextRead = null;
+                    cts.Cancel();
+                    cts.Token.ThrowIfCancellationRequested();
+                }
+
+                lock (_sync)
+                {
+                    if (!IsOpen)
+                        throw new System.IO.IOException("Port is closed.");
+                    if (_activeChunk.Count == 0)
+                    {
+                        if (_rxQueue.Count == 0)
+                            return Task.FromResult(0);
+                        _activeChunk.AddRange(_rxQueue.Dequeue());
+                    }
+
+                    var count = Math.Min(buffer.Length, _activeChunk.Count);
+                    for (var i = 0; i < count; i++)
+                    {
+                        buffer.Span[i] = _activeChunk[i];
+                    }
+                    _activeChunk.RemoveRange(0, count);
+                    return Task.FromResult(count);
+                }
+            }
+
+            public void DiscardBuffers()
+            {
+                lock (_sync)
+                {
+                    _rxQueue.Clear();
+                    _activeChunk.Clear();
+                }
+            }
+
+            public void Dispose()
+            {
+                lock (_sync)
+                {
+                    IsOpen = false;
+                    _rxQueue.Clear();
+                    _activeChunk.Clear();
+                }
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return default;
+            }
+        }
     }
 }

@@ -709,6 +709,7 @@ namespace KioskHardware.CashCode
             var requestBytes = CcNetFrame.BuildCommand(command, data == null ? ReadOnlySpan<byte>.Empty : data.AsSpan(), _options.Address);
 
             _receiveBuffer.Clear();
+            transport.DiscardBuffers();
             await transport.WriteAsync(requestBytes, cancellationToken).ConfigureAwait(false);
 
             var frame = await ReadFrameCoreAsync(transport, cancellationToken).ConfigureAwait(false);
