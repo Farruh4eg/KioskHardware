@@ -24,6 +24,7 @@ coverage/
 *.nupkg
 *.snupkg
 packages/
+nupkgs/
 
 # Logs and OS files
 *.log

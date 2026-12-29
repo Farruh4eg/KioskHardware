@@ -2,11 +2,19 @@
 
   <PropertyGroup>
     <Version>0.1.0</Version>
-    <Authors>KioskHardware Contributors</Authors>
+    <Authors>Farruh4eg</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+	<PackageProjectUrl>https://github.com/Farruh4eg/KioskHardware</PackageProjectUrl>
+	<RepositoryUrl>https://github.com/Farruh4eg/KioskHardware.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>kiosk;hardware;serial;puloon;lcdm-2000;cashcode;ccnet;bill-validator;dispenser</PackageTags>
+    <PackageTags>kiosk;hardware;serial;puloon;cashcode;ccnet;cctalk;modem;escpos;vkp80;lcdm-2000</PackageTags>
     <Deterministic>true</Deterministic>
+	<IncludeSymbols>true</IncludeSymbols>
+	<SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
+  
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+	<None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
 </Project>
