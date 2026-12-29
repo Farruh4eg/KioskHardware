@@ -22,8 +22,8 @@ namespace KioskHardware.Modem
         private ISerialTransport? _transport;
         private int _disposeState;
 
-        public bool IsConnected => _transport != null && _transport.IsOpen;
-        public string? PortName => _transport?.PortName;
+        public bool IsConnected => Volatile.Read(ref _transport)?.IsOpen == true;
+        public string? PortName => Volatile.Read(ref _transport)?.PortName;
 
         public AtModemClient(
             ISerialTransportFactory transportFactory,

@@ -30,8 +30,8 @@ namespace KioskHardware.CashCode
         private long _commandSequence;
         private int _disposeState;
 
-        public bool IsConnected => _transport != null && _transport.IsOpen;
-        public string? PortName => _transport?.PortName;
+        public bool IsConnected => Volatile.Read(ref _transport)?.IsOpen == true;
+        public string? PortName => Volatile.Read(ref _transport)?.PortName;
         public CcNetCassetteStatus CassetteStatus { get; private set; } = CcNetCassetteStatus.InPlace;
         public CcNetBillTable BillTable => _options.BillTable;
 
@@ -698,7 +698,10 @@ namespace KioskHardware.CashCode
             CancellationToken cancellationToken)
         {
             var transport = EnsureConnected();
-            if (command != CcNetCommand.Poll && command != CcNetCommand.GetStatus && command != CcNetCommand.Identification)
+            if (command == CcNetCommand.Stack ||
+                command == CcNetCommand.Return ||
+                command == CcNetCommand.Hold ||
+                command == CcNetCommand.Reset)
             {
                 Interlocked.Increment(ref _commandSequence);
             }

@@ -265,5 +265,47 @@ namespace KioskHardware.Tests.CcTalk
 
             Assert.True(await client.SimplePollAsync());
         }
+
+        [Fact]
+        public async Task PollOnceAsync_HardwarePowerCycleWithCoinsBeforeNextPoll_DetectsResetWithoutFalseWraparoundOverflow()
+        {
+            var transport = new FakeSerialTransport();
+            byte counter = 10;
+            var slots = new (byte Credit, byte Route)[] { (2, 1), (1, 1), (2, 1), (3, 1), (1, 1) };
+
+            transport.OnWrite = (tx, t) =>
+            {
+                var payload = new byte[11];
+                payload[0] = counter;
+                for (var i = 0; i < 5; i++)
+                {
+                    payload[1 + (i * 2)] = slots[i].Credit;
+                    payload[2 + (i * 2)] = slots[i].Route;
+                }
+                EnqueueWithOptionalEcho(t, tx, BuildDeviceReply(0x00, payload), withEcho: true);
+            };
+
+            var acceptedChannels = new List<byte>();
+            var errors = new List<CcTalkErrorEventArgs>();
+            await using var client = new CcTalkClient(transport, DefaultOptions(expectEcho: true));
+            client.CoinAccepted += (_, e) => acceptedChannels.Add(e.Channel);
+            client.ErrorOccurred += (_, e) => errors.Add(e);
+
+            await client.ConnectAsync("COM_CCTALK");
+            var baseline = await client.PollOnceAsync();
+            Assert.Equal(10, baseline.EventCounter);
+
+            // Simulate power-cycle on 12V rail followed by 2 coins accepted before next host poll.
+            counter = 2;
+            slots = new (byte Credit, byte Route)[] { (4, 1), (2, 1), (0, 0), (0, 0), (0, 0) };
+
+            var afterReset = await client.PollOnceAsync();
+            Assert.True(afterReset.CounterResetDetected);
+            Assert.Equal(2, afterReset.EventCounter);
+            Assert.Equal(2, afterReset.NewEventsCount);
+            Assert.Equal(0, afterReset.LostEventsCount);
+            Assert.Empty(errors);
+            Assert.Equal(new byte[] { 2, 4 }, acceptedChannels);
+        }
     }
 }

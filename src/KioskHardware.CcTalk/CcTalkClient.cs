@@ -28,8 +28,8 @@ namespace KioskHardware.CcTalk
         private bool _counterInitialized;
         private int _disposeState;
 
-        public bool IsConnected => _transport != null && _transport.IsOpen;
-        public string? PortName => _transport?.PortName;
+        public bool IsConnected => Volatile.Read(ref _transport)?.IsOpen == true;
+        public string? PortName => Volatile.Read(ref _transport)?.PortName;
         public CcTalkCoinTable CoinTable => _options.CoinTable;
 
         public event EventHandler<CcTalkCoinAcceptedEventArgs>? CoinAccepted;
@@ -228,12 +228,23 @@ namespace KioskHardware.CcTalk
                         response.Data[2 + (i * 2)]);
                 }
 
+                var populatedSlots = 0;
+                for (var i = 0; i < MaxBufferedEvents; i++)
+                {
+                    if (entries[i].CreditOrErrorCode == 0 && entries[i].ErrorOrRouteCode == 0)
+                        break;
+
+                    populatedSlots++;
+                }
+
                 if (!_counterInitialized)
                 {
                     _counterInitialized = true;
                     _lastEventCounter = eventCounter;
                     return new CcTalkPollResult(eventCounter, 0, 0, Array.Empty<CcTalkEventEntry>(), counterResetDetected: false);
                 }
+
+                var rawDelta = CcTalkFrame.CalculateNewEventCount(_lastEventCounter, eventCounter);
 
                 if (eventCounter == 0 && _lastEventCounter != 0)
                 {
@@ -242,10 +253,27 @@ namespace KioskHardware.CcTalk
                     newEventsCount = 0;
                     lostEventsCount = 0;
                 }
+                else if (populatedSlots < MaxBufferedEvents &&
+                         eventCounter < _lastEventCounter &&
+                         eventCounter == populatedSlots &&
+                         rawDelta > populatedSlots)
+                {
+                    // Hardware power-cycle reset EventCounter to 0 and cleared empty slots to (0, 0),
+                    // then accepted <= 4 coins before the next host poll.
+                    counterResetDetected = true;
+                    newEventsCount = Math.Min((int)eventCounter, populatedSlots);
+                    lostEventsCount = 0;
+                    _lastEventCounter = eventCounter;
+
+                    for (var i = newEventsCount - 1; i >= 0; i--)
+                    {
+                        newEvents.Add(entries[i]);
+                    }
+                }
                 else
                 {
                     counterResetDetected = false;
-                    newEventsCount = CcTalkFrame.CalculateNewEventCount(_lastEventCounter, eventCounter);
+                    newEventsCount = rawDelta;
                     _lastEventCounter = eventCounter;
                     lostEventsCount = Math.Max(0, newEventsCount - MaxBufferedEvents);
 
@@ -253,6 +281,9 @@ namespace KioskHardware.CcTalk
                     // Buffered entries are ordered newest-first (index 0 is most recent); emit oldest-first.
                     for (var i = countToEmit - 1; i >= 0; i--)
                     {
+                        if (entries[i].CreditOrErrorCode == 0 && entries[i].ErrorOrRouteCode == 0)
+                            continue;
+
                         newEvents.Add(entries[i]);
                     }
                 }
@@ -572,8 +603,7 @@ namespace KioskHardware.CcTalk
 
         private async Task CloseTransportCoreAsync()
         {
-            var transport = _transport;
-            _transport = null;
+            var transport = Interlocked.Exchange(ref _transport, null);
             _lastEventCounter = 0;
             _counterInitialized = false;
 

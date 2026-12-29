@@ -283,5 +283,28 @@ namespace KioskHardware.Tests.CashCode
 
             Assert.Empty(errors);
         }
+
+        [Fact]
+        public async Task BillInEscrow_ConcurrentDisableBillTypesAsync_StillExecutesEscrowStackOrReturnAction()
+        {
+            var (client, transport) = await CreateConnectedClientAsync();
+            var disableCompleted = false;
+
+            client.BillInEscrow += (_, e) =>
+            {
+                e.Action = BillEscrowAction.Return;
+                transport.EnqueueBytes(CcNetFrame.BuildAck()); // ACK for ENABLE_BILL_TYPES
+                transport.EnqueueBytes(CcNetFrame.BuildAck()); // ACK for follow-up RETURN
+                disableCompleted = client.DisableBillTypesAsync().Wait(TimeSpan.FromSeconds(2));
+            };
+
+            transport.EnqueueBytes(BuildValidatorFrame((byte)CcNetState.EscrowPosition, 0x04));
+            await client.PollOnceAndProcessAsync();
+
+            Assert.True(disableCompleted);
+            Assert.Contains(transport.WrittenFrames, f => f[3] == (byte)CcNetCommand.EnableBillTypes);
+            Assert.Single(transport.WrittenFrames, f => f[3] == (byte)CcNetCommand.Return);
+            Assert.DoesNotContain(transport.WrittenFrames, f => f[3] == (byte)CcNetCommand.Stack);
+        }
     }
 }

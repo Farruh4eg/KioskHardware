@@ -24,8 +24,8 @@ namespace KioskHardware.Puloon
         private Task? _pollingTask;
         private int _disposeState;
 
-        public bool IsConnected => _transport != null && _transport.IsOpen;
-        public string? PortName => _transport?.PortName;
+        public bool IsConnected => Volatile.Read(ref _transport)?.IsOpen == true;
+        public string? PortName => Volatile.Read(ref _transport)?.PortName;
 
         public event EventHandler<PuloonStatusResult>? StatusUpdated;
 
@@ -648,8 +648,7 @@ namespace KioskHardware.Puloon
 
         private async Task CloseTransportCoreAsync()
         {
-            var transport = _transport;
-            _transport = null;
+            var transport = Interlocked.Exchange(ref _transport, null);
             if (transport == null)
                 return;
 
